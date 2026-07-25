@@ -71,6 +71,6 @@
 - Part 1：已实现 PR/merge-group final-SHA 纯 gate、只读静态 workflow 与 `@KeepJoyTod` CODEOWNERS bootstrap。workflow YAML 已解析；目标测试与全量回归通过。它在合入默认分支并被 Required Workflow Ruleset 固定前仍为 advisory。
 - Part 2：已实现 SQLite `BEGIN IMMEDIATE` 原子 reservation、collision/replay/expiry/terminal state，以及 publisher 对 identity/policy/time/remote snapshot/draft receipt 的 fail-closed 绑定。并发测试证明同一数据库文件 8 个请求仅 1 个 reservation 成功；真实多副本需共享高可用存储。
 - Part 3：已增加 disabled governance template，默认 merge queue 关闭、workflow ID 为空、bypass 为空、force/delete 禁止、外部 identity/installation 保持 unresolved。模板不是 GitHub API payload，未调用任何设置 API。
-- Part 4：定向测试 18/18、相关安全回归 34/34、unit 127/127、bundle 18/18、integration 47/47；完整 `verify` 含 Gitleaks 全历史扫描退出 0，总耗时 335.2 秒。提交、push 和 PR 最终 head/check 核验尚待本计划文件完成后执行。
+- Part 4：定向测试 18/18、相关安全回归 34/34、unit 127/127、bundle 18/18、integration 47/47；完整 `verify` 含 Gitleaks 全历史扫描退出 0，总耗时 335.2 秒。主实现提交 `6d1a52d0b11baa912c8083e228844dc34b0f7419` 已非 force push 到现有 Draft PR #2；GitHub 页面确认 base=`main`、head 分支未变、无冲突，并确认 `AI Merge Shadow Static / Shadow static evidence validation` 在 run `30158786031` 中成功。记录本证据的文档提交会再次推进 PR head，最终精确 SHA 与其 Shadow 结果必须在 push 后外部核验。
 
 阶段状态：仓库内实现与本地验证为 `verified`；真实 OIDC 验签/broker、GitHub App、bot fork 写入、Ruleset、Code Owner enforcement 和 merge queue 均为 `unverified`，且未获本轮外部设置写入授权。
