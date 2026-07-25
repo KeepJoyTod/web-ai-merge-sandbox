@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import unittest
@@ -17,12 +18,55 @@ class _TimeoutProcess:
         raise subprocess.TimeoutExpired(["python", "-m", "unittest"], timeout)
 
 
+class _SuccessProcess:
+    pid = 4243
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
+
 class TestRunnerTests(unittest.TestCase):
     def test_verify_expands_to_the_fixed_fail_fast_order(self) -> None:
         self.assertEqual(
-            ("test-unit", "test-bundle", "test-integration"),
+            ("secret-scan", "test-unit", "test-bundle", "test-integration"),
             tuple(spec.name for spec in resolve_plan("verify")),
         )
+
+    def test_secret_scan_is_redacted_and_drops_host_credentials(self) -> None:
+        captured: dict[str, object] = {}
+
+        def factory(*args: object, **kwargs: object) -> _SuccessProcess:
+            captured["args"] = args
+            captured["kwargs"] = kwargs
+            return _SuccessProcess()
+
+        with patch.dict(
+            os.environ,
+            {
+                "PATH": "/verified/tools",
+                "SYSTEMROOT": "C:\\Windows",
+                "GITHUB_TOKEN": "not-a-real-token",
+                "HTTPS_PROXY": "http://proxy.invalid",
+            },
+            clear=True,
+        ):
+            status = run_target(
+                TARGETS["secret-scan"],
+                process_factory=factory,
+                executable_resolver=lambda _: "gitleaks-test",
+            )
+
+        self.assertEqual(0, status)
+        command = captured["args"][0]
+        self.assertEqual("gitleaks-test", command[0])
+        self.assertIn("--redact=100", command)
+        self.assertIn("--no-banner", command)
+        self.assertIn("--no-color", command)
+        self.assertNotIn("--verbose", command)
+        environment = captured["kwargs"]["env"]
+        self.assertNotIn("GITHUB_TOKEN", environment)
+        self.assertNotIn("HTTPS_PROXY", environment)
+        self.assertEqual("0", environment["GIT_TERMINAL_PROMPT"])
 
     def test_timeout_terminates_the_process_tree_and_returns_124(self) -> None:
         process = _TimeoutProcess()

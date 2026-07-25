@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('test-unit', 'test-bundle', 'test-integration', 'verify')]
+    [ValidateSet('secret-scan', 'test-unit', 'test-bundle', 'test-integration', 'verify')]
     [string] $Target = 'verify'
 )
 

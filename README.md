@@ -24,9 +24,13 @@
 
 ## 运行入口
 
+前置要求：Python 3.12、Git，以及位于 `PATH` 的 Gitleaks 8.30.1。Gitleaks
+对完整 Git history 执行独立凭据扫描；缺失工具或任意非零退出都会阻断 `verify`。
+
 统一入口是根目录 `Makefile`：
 
 ```bash
+make secret-scan
 make test-unit
 make test-bundle
 make test-integration
@@ -42,5 +46,7 @@ py -3.12 tools\test_runner.py verify
 ```
 
 Makefile 和 PowerShell shim 都只委托 `tools/test_runner.py`，避免多套命令漂移。runner
-为每个 suite 设置独立上限，并在 timeout/中断时回收其精确子进程树。测试会创建临时本地
-Git 仓库/worktree；不得在未经批准的不可信外部 PR checkout 中执行。
+固定按 `secret-scan -> unit -> bundle -> integration` 执行，为每个 target 设置独立上限，
+并在 timeout/中断时回收其精确子进程树。Gitleaks 使用 `--redact=100` 且不继承宿主 token、
+代理或模型配置。测试会创建临时本地 Git 仓库/worktree；不得在未经批准的不可信外部 PR
+checkout 中执行。

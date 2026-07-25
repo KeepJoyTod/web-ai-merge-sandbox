@@ -1,7 +1,10 @@
 PYTHON ?= python
 RUNNER := tools/test_runner.py
 
-.PHONY: test-unit test-bundle test-integration verify
+.PHONY: secret-scan test-unit test-bundle test-integration verify
+
+secret-scan:
+	$(PYTHON) $(RUNNER) secret-scan
 
 test-unit:
 	$(PYTHON) $(RUNNER) test-unit

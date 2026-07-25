@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import sys
 from typing import Callable, Sequence
@@ -21,9 +22,16 @@ class TargetSpec:
     name: str
     unittest_arguments: tuple[str, ...]
     timeout_seconds: int
+    command_kind: str = "unittest"
 
 
 TARGETS = {
+    "secret-scan": TargetSpec(
+        name="secret-scan",
+        unittest_arguments=(),
+        timeout_seconds=120,
+        command_kind="gitleaks",
+    ),
     "test-unit": TargetSpec(
         name="test-unit",
         unittest_arguments=("discover", "-s", "tests/unit", "-p", "test_*.py", "-v"),
@@ -51,7 +59,21 @@ TARGETS = {
         timeout_seconds=600,
     ),
 }
-_VERIFY_ORDER = ("test-unit", "test-bundle", "test-integration")
+_VERIFY_ORDER = ("secret-scan", "test-unit", "test-bundle", "test-integration")
+_SECRET_SCAN_ENVIRONMENT_ALLOWLIST = frozenset(
+    {
+        "COMSPEC",
+        "LANG",
+        "LC_ALL",
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "TZ",
+        "WINDIR",
+    }
+)
 
 
 def resolve_plan(target: str) -> tuple[TargetSpec, ...]:
@@ -69,14 +91,38 @@ def run_target(
     *,
     process_factory: Callable[..., object] = subprocess.Popen,
     python_executable: str = sys.executable,
+    executable_resolver: Callable[[str], str | None] = shutil.which,
 ) -> int:
     """Run one suite with a bounded lifetime and process-tree cleanup."""
 
-    command = [python_executable, "-m", "unittest", *spec.unittest_arguments]
-    environment = os.environ.copy()
-    environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    environment["PYTHONUTF8"] = "1"
-    environment["GIT_TERMINAL_PROMPT"] = "0"
+    if spec.command_kind == "gitleaks":
+        gitleaks_executable = executable_resolver("gitleaks")
+        if gitleaks_executable is None:
+            print("[ai-merge] gitleaks is required for secret-scan", file=sys.stderr)
+            return 127
+        command = [
+            gitleaks_executable,
+            "git",
+            "--no-banner",
+            "--no-color",
+            "--redact=100",
+            f"--timeout={spec.timeout_seconds}",
+            "--log-level=warn",
+            "--exit-code=1",
+            ".",
+        ]
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key.upper() in _SECRET_SCAN_ENVIRONMENT_ALLOWLIST
+        }
+        environment["GIT_TERMINAL_PROMPT"] = "0"
+    else:
+        command = [python_executable, "-m", "unittest", *spec.unittest_arguments]
+        environment = os.environ.copy()
+        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        environment["PYTHONUTF8"] = "1"
+        environment["GIT_TERMINAL_PROMPT"] = "0"
     options: dict[str, object] = {
         "cwd": str(PROJECT_ROOT),
         "env": environment,

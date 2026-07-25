@@ -68,4 +68,19 @@
 - 审计处置：新增 `.gitattributes` 固定文本为 LF；补强 `.gitignore` 对虚拟环境、静态分析缓存、IDE 文件和私钥容器的排除，并显式允许 `.env.example`。没有引入网络安装或第三方 secret scanner。
 - 执行结果：显式暂存并审查 112 个文件，`git diff --cached --check` 无输出，staged 高置信凭据扫描仅命中已确认的负向测试 fixture，敏感文件名为 0，unit 108/108 通过。本地 root commit 为 `ffe018e794e8daea516688947ccde37f106923d0`；未设置 remote，未 push 或写 GitHub。
 
-状态：全部 Part 均为 `verified`。
+阶段状态：Part 1–5 均为 `verified`。
+
+## Part 6：独立凭据扫描与 Sandbox 远端接入
+
+- 范围：本地 `D:\Java\723\代码合并`、只读核验 `KeepJoyTod/web-ai-merge-sandbox`；禁止直接写 `KeepJoyTod/web`。
+- 工作包 A／Secret Scanner Audit Agent：只读核验 Gitleaks 的可审计安装来源、版本固定、命令与退出码；允许修改文件：无；不得安装软件或回显疑似 secret；回传来源、命令、风险和推荐落地路径。
+- 工作包 B／Sandbox Lineage Audit Agent：只读核验 sandbox 可访问性、默认分支/refs/历史与本地 root history 的兼容性；允许修改文件：无；不得添加 remote、fetch、push、创建 branch/PR；回传安全接入方案和明确阻塞。
+- 主 Agent：独占本计划、本地 Git config/index/commit 和后续安全脚本；审计通过后安装固定来源 scanner、执行全历史扫描，再决定是否能安全添加 `origin` 和推送新分支。
+- 依赖：Part 5 root commit；GitHub 写入只能面向既有私有 sandbox，且不得改写远端历史或写默认分支。
+- 产物：第二扫描引擎证据、远端 lineage 证据、最小 remote/branch/PR 接入结果或明确 fail-closed 阻塞。
+- 验证：`gitleaks version`、对当前 Git history 的扫描退出码、`git ls-remote`、`git status --short --branch`、远端 branch/PR 的精确 SHA 核对。
+- 推荐模型：`Terra` 负责来源与 lineage 规则化审计；主 Agent 使用 `Sol` 处理不相关历史、权限和外部写入边界。
+- 扫描器结果：已按用户范围安装并核验 Gitleaks 8.30.1；WinGet 验证官方资产 SHA256。runner 新增 fail-closed `secret-scan`，全历史扫描固定 `--redact=100`、120 秒双重 timeout，并移除宿主 token/代理环境。升级后的完整 `verify` 通过：Gitleaks 退出 0、unit 109/109、bundle 18/18、integration 47/47，总耗时 271 秒。
+- 远端结果：浏览器与认证 fetch 均确认私有 `KeepJoyTod/web-ai-merge-sandbox` 的 `main` 为 `27902f91fbbcb5441317066020cb42f2aa6ff75f`；已添加本地 `sandbox` remote。`git merge-base` 退出 1，证明本地 root history 与 sandbox 不相关，禁止直接推当前分支。
+
+状态：Part 1–5 `verified`；Part 6 的 scanner 与只读 remote 核验为 `verified`，远端集成分支与 Draft PR 仍为 `in progress`。
