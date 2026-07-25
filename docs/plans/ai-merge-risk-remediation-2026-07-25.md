@@ -82,5 +82,6 @@
 - 推荐模型：`Terra` 负责来源与 lineage 规则化审计；主 Agent 使用 `Sol` 处理不相关历史、权限和外部写入边界。
 - 扫描器结果：已按用户范围安装并核验 Gitleaks 8.30.1；WinGet 验证官方资产 SHA256。runner 新增 fail-closed `secret-scan`，全历史扫描固定 `--redact=100`、120 秒双重 timeout，并移除宿主 token/代理环境。升级后的完整 `verify` 通过：Gitleaks 退出 0、unit 109/109、bundle 18/18、integration 47/47，总耗时 271 秒。
 - 远端结果：浏览器与认证 fetch 均确认私有 `KeepJoyTod/web-ai-merge-sandbox` 的 `main` 为 `27902f91fbbcb5441317066020cb42f2aa6ff75f`；已添加本地 `sandbox` remote。`git merge-base` 退出 1，证明本地 root history 与 sandbox 不相关，禁止直接推当前分支。
+- 集成结果：已从精确 `sandbox/main` 创建隔离 worktree 分支 `chore/codex-ai-merge-platform-bootstrap-20260725`，使用不相关历史 merge 保留两侧 lineage；唯一 README add/add 冲突已人工解决，远端 `.github/workflows/ai-merge-shadow.yml` 与 main 完全一致。merge commit `8bf0fe86ecf0deb7f733bd13e704b8cf4ca1136e` 的两个 parent 精确为 `27902f91fbbcb5441317066020cb42f2aa6ff75f` 和 `c0d3ac34a37e2c47d8baab4d2b0c126a2f45fb71`。集成 worktree 的 Gitleaks/staged/whitespace 门禁与完整 `verify` 全部通过，耗时 312 秒；远端分支已创建并指向该 merge commit，未写 main、未 force。
 
-状态：Part 1–5 `verified`；Part 6 的 scanner 与只读 remote 核验为 `verified`，远端集成分支与 Draft PR 仍为 `in progress`。
+状态：Part 1–5 `verified`；Part 6 的 scanner、远端 lineage 和集成分支为 `verified`，Draft PR 等待创建前人工批准。
