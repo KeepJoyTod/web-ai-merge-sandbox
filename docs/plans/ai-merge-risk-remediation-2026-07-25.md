@@ -84,4 +84,14 @@
 - 远端结果：浏览器与认证 fetch 均确认私有 `KeepJoyTod/web-ai-merge-sandbox` 的 `main` 为 `27902f91fbbcb5441317066020cb42f2aa6ff75f`；已添加本地 `sandbox` remote。`git merge-base` 退出 1，证明本地 root history 与 sandbox 不相关，禁止直接推当前分支。
 - 集成结果：已从精确 `sandbox/main` 创建隔离 worktree 分支 `chore/codex-ai-merge-platform-bootstrap-20260725`，使用不相关历史 merge 保留两侧 lineage；唯一 README add/add 冲突已人工解决，远端 `.github/workflows/ai-merge-shadow.yml` 与 main 完全一致。merge commit `8bf0fe86ecf0deb7f733bd13e704b8cf4ca1136e` 的两个 parent 精确为 `27902f91fbbcb5441317066020cb42f2aa6ff75f` 和 `c0d3ac34a37e2c47d8baab4d2b0c126a2f45fb71`。集成 worktree 的 Gitleaks/staged/whitespace 门禁与完整 `verify` 全部通过，耗时 312 秒；远端分支已创建并指向该 merge commit，未写 main、未 force。
 
-状态：Part 1–5 `verified`；Part 6 的 scanner、远端 lineage 和集成分支为 `verified`，Draft PR 等待创建前人工批准。
+状态：Part 1–5 `verified`；Part 6 的 scanner、远端 lineage、集成分支和 Draft PR 创建为 `verified`。
+
+## Part 7：Sandbox Draft PR 与 Shadow 门禁证据
+
+- 目标仓库：私有 sandbox `KeepJoyTod/web-ai-merge-sandbox`；未写 `KeepJoyTod/web`。
+- Draft PR：`https://github.com/KeepJoyTod/web-ai-merge-sandbox/pull/2`，标题为 `chore: bootstrap verified AI Merge platform`。
+- 分支边界：base 为 `main`，head 为 `chore/codex-ai-merge-platform-bootstrap-20260725`；PR 创建时 head 为 `2e2ca3c32b3443aea56ddcce1c5c8709e39795ea`。
+- 创建状态：GitHub 页面明确显示 `Draft` 和 `This pull request is still a work in progress`；未执行 merge、未写默认分支、未修改 Ruleset、未 force push。
+- Shadow 结果：`AI Merge Shadow Static / Shadow static evidence validation (pull_request_target)` 在 PR 创建时 head 上成功，页面显示 `All checks have passed`、`1 successful check`，耗时 5 秒。
+- 剩余风险：该证据只证明 sandbox 的静态 Shadow 门禁已运行，不证明生产自动合并就绪；GitHub App/OIDC、bot-fork publisher、防重放、Code Owner 审批和 merge queue final-SHA 重验仍未完成；sandbox `main` 仍未保护。
+- 最终 head 口径：本段所在文档提交会产生新的 PR head，精确 SHA 和其 Shadow check 必须在 push 后从 GitHub 再次核验，不能把 PR 创建时 head 冒充最终 head。
