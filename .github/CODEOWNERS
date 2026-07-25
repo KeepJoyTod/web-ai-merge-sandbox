@@ -1,0 +1,6 @@
+# Bootstrap owner for the private sandbox. Enforcement requires a reviewed
+# Ruleset; this file alone does not make approval mandatory.
+* @KeepJoyTod
+/.github/ @KeepJoyTod
+/ai_merge_platform/github/ @KeepJoyTod
+/docs/contracts/ @KeepJoyTod

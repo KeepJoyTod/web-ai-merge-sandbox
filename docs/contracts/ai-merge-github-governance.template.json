@@ -1,0 +1,40 @@
+{
+  "schema_version": "v1",
+  "status": "disabled-until-owner-approval",
+  "target_repository": "KeepJoyTod/web-ai-merge-sandbox",
+  "target_branch": "main",
+  "required_code_owner_reviews": 1,
+  "dismiss_stale_reviews": true,
+  "require_last_push_approval": true,
+  "required_checks": [
+    "AI Merge Shadow Static / Shadow static evidence validation (pull_request_target)",
+    "AI Merge Final SHA Static / Final SHA static revalidation"
+  ],
+  "required_workflow": {
+    "path": ".github/workflows/ai-merge-final-sha.yml",
+    "source_ref": "refs/heads/main",
+    "workflow_id": null
+  },
+  "merge_queue": {
+    "enabled": false,
+    "require_merge_group_revalidation": true
+  },
+  "bypass_actors": [],
+  "allow_force_push": false,
+  "allow_deletion": false,
+  "bot_permissions": {
+    "upstream_contents": "read",
+    "upstream_pull_requests": "draft-create-only-after-approval",
+    "bot_fork_contents": "write-candidate-branch-only",
+    "checks": "none",
+    "administration": "none"
+  },
+  "unresolved": [
+    "approved bot fork repository identity",
+    "GitHub App installation id and exact repository scope",
+    "OIDC audience and broker subject",
+    "required workflow id after default-branch bootstrap",
+    "exact GitHub check contexts and Required Workflow availability for this repository plan",
+    "owner approval for Ruleset and merge queue activation"
+  ]
+}

@@ -28,7 +28,7 @@
 - modules: `tools/test_runner.py`; `tools/Invoke-AiMergeVerify.ps1`; `Makefile`; `tests`; `ai_merge_bundle`; `ai_merge_platform`
 - task_type: `verification`
 - source_paths: `tools/test_runner.py`; `tools/Invoke-AiMergeVerify.ps1`; `Makefile`; `tests`
-- evidence: 2026-07-25 安装并核验 Gitleaks 8.30.1 后，统一 runner 按 `secret-scan -> unit -> bundle -> integration` 完整执行 `verify`：Gitleaks 全历史扫描退出 0、unit 109/109、bundle 18/18、integration 47/47，总退出码 0、耗时 271 秒。Makefile 与 PowerShell shim 均验证为委托同一 Python runner 的薄入口。
+- evidence: 2026-07-25 安装并核验 Gitleaks 8.30.1 后，统一 runner 按 `secret-scan -> unit -> bundle -> integration` 完整执行 `verify`。最新本轮结果：Gitleaks 全历史扫描退出 0、unit 127/127、bundle 18/18、integration 47/47，总退出码 0、耗时 335.2 秒。Makefile 与 PowerShell shim 均验证为委托同一 Python runner 的薄入口。
 - verification: 在项目根运行以下命令并记录结果。
 - expires_when: Python 版本、Makefile target、测试目录或 Git 依赖变化时。
 

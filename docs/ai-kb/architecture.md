@@ -35,3 +35,22 @@
 `ai_merge_bundle` 负责固定 B/L/R committed objects 和生成受控 artifact；`ai_merge_platform` 负责 eligibility、Git baseline、模型候选、隔离验证与 GitHub handoff。`ai_merge_platform` 直接依赖 `ai_merge_bundle`，反向不依赖团队知识库。
 
 平台输出只分为 candidate/ready 或 abstain/failure。`ready` 不是授权，真实合并仍依赖受信 GitHub 控制面、Code Owner 和 merge queue final SHA 重验。
+
+## GitHub 发布授权与 Final-SHA 边界
+
+### Metadata
+
+- scope: `project`
+- status: `verified`
+- tags: `github`, `publisher`, `replay`, `final-sha`, `fail-closed`
+- keywords: `SqliteReplayStore`, `PublicationAuthorization`, `merge_group`, `CODEOWNERS`
+- modules: `ai_merge_platform/github/publisher.py`, `ai_merge_platform/github/replay.py`, `ai_merge_platform/github/final_sha.py`, `.github/workflows/ai-merge-final-sha.yml`
+- task_type: `implementation`, `security`
+- source_paths: `ai_merge_platform/github/publisher.py`; `ai_merge_platform/github/replay.py`; `ai_merge_platform/github/final_sha.py`; `tests/unit/test_github_publisher.py`; `tests/unit/test_github_replay.py`; `tests/unit/test_github_final_sha.py`
+- evidence: 2026-07-25 本轮实现纯 publisher authorization/receipt 边界、SQLite 原子 replay reservation、PR/merge-group 精确 SHA gate、只读 Final-SHA workflow 和 CODEOWNERS bootstrap；未调用真实 GitHub 写 API。
+- verification: 定向 18/18、unit 127/127、bundle 18/18、integration 47/47；完整 `verify` 退出 0，耗时 335.2 秒。
+- expires_when: publisher identity、replay backend、GitHub workflow、Ruleset、CODEOWNERS 或 merge queue 契约变化时。
+
+publisher 模块不获取或解析 OIDC token，也不执行 GitHub/Git/网络写入；它只把由外部可信验签适配器提供的最小 identity projection 与固定 policy、remote snapshot 和 candidate plan 逐项绑定。SQLite store 只保存 dispatch/request/result digest 与状态，单数据库文件并发仅允许一个 reservation。真实多副本部署仍需共享高可用唯一约束存储。
+
+Final-SHA gate 将 PR head 与 `merge_group.head_sha` 视为不同 subject；任何 stale receipt、非 success、未知 check/producer 或 digest 不匹配都 `abstain`。新 workflow 在合入默认分支并被 Required Workflow Ruleset 固定前仍是 advisory，CODEOWNERS 文件在 Ruleset 启用前也不等于强制审批。
