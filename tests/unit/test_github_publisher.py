@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import sqlite3
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from ai_merge_platform.github.publisher import (
+    PublicationAuthorization,
     PublicationAuthorizationRequest,
     PublicationReceipt,
     PublisherPolicy,
@@ -60,6 +62,7 @@ def policy(**overrides: object) -> PublisherPolicy:
         "expected_upstream_repository_identity": REPOSITORY,
         "expected_bot_fork_repository_identity": BOT_FORK,
         "expected_base_branch": "main",
+        "expected_candidate_branch_prefix": "ai-merge/candidates",
         "max_dispatch_age_seconds": 900,
         "clock_skew_seconds": 30,
     }
@@ -81,6 +84,46 @@ def remote_state(plan: object, **overrides: object) -> RemotePublicationState:
     }
     values.update(overrides)
     return RemotePublicationState(**values)
+
+
+def receipt(plan: object, **overrides: object) -> PublicationReceipt:
+    published_commit = "6" * 40
+    values: dict[str, object] = {
+        "upstream_repository_identity": plan.upstream_repository_identity,
+        "bot_fork_repository_identity": plan.bot_fork_repository_identity,
+        "target_base_branch": plan.target_base_branch,
+        "draft_branch": plan.draft_branch,
+        "parent_commit": plan.parent_commit,
+        "published_commit": published_commit,
+        "branch_head_sha": published_commit,
+        "pr_head_sha": published_commit,
+        "pr_base_sha": plan.source_base_sha,
+        "observed_result_tree": plan.expected_result_tree,
+        "draft_pr_number": 7,
+        "draft_pr_title": plan.draft_pr_title,
+        "is_draft": True,
+    }
+    values.update(overrides)
+    return PublicationReceipt(**values)
+
+
+class DelegatingReplayStore:
+    """A non-SQLite adapter used to exercise the public replay-store seam."""
+
+    def __init__(self, delegate: SqliteReplayStore) -> None:
+        self._delegate = delegate
+
+    def reserve(self, *args: object, **kwargs: object) -> object:
+        return self._delegate.reserve(*args, **kwargs)
+
+    def complete(self, *args: object, **kwargs: object) -> object:
+        return self._delegate.complete(*args, **kwargs)
+
+    def fail(self, *args: object, **kwargs: object) -> object:
+        return self._delegate.fail(*args, **kwargs)
+
+    def read(self, *args: object, **kwargs: object) -> object:
+        return self._delegate.read(*args, **kwargs)
 
 
 class PublisherAuthorizationTests(unittest.TestCase):
@@ -110,6 +153,61 @@ class PublisherAuthorizationTests(unittest.TestCase):
         self.assertEqual("abstain", second.status)
         self.assertEqual("DISPATCH_REPLAY", second.reason_code)
 
+    def test_forged_plan_fields_fail_closed(self) -> None:
+        assert self.plan.base is not None
+        cases = (
+            replace(self.plan, upstream_repository_identity="not an identity"),
+            replace(self.plan, target_base_branch="../main"),
+            replace(self.plan, source_head_sha="not-an-oid"),
+            replace(self.plan, candidate_digest="not-a-digest"),
+            replace(self.plan, patch_sha256="not-a-digest"),
+            replace(self.plan, base=replace(self.plan.base, commit="not-an-oid")),
+            replace(self.plan, parent_commit="7" * 40),
+            replace(self.plan, draft_branch="other/prefix"),
+            replace(self.plan, draft_pr_title="forged title"),
+        )
+
+        for index, forged_plan in enumerate(cases):
+            with self.subTest(index=index):
+                isolated = SqliteReplayStore(Path(self.temp.name) / f"forged-{index}.sqlite3")
+                decision = authorize_candidate_publication(
+                    self.authorization_request(
+                        plan=forged_plan,
+                        remote_state=remote_state(forged_plan),
+                    ),
+                    isolated,
+                )
+                self.assertEqual("abstain", decision.status)
+
+    def test_plan_and_request_digests_cover_security_relevant_fields(self) -> None:
+        baseline = authorize_candidate_publication(
+            self.authorization_request(),
+            SqliteReplayStore(Path(self.temp.name) / "digest-baseline.sqlite3"),
+        )
+        changed_plan = replace(self.plan, patch_sha256="4" * 64)
+        changed = authorize_candidate_publication(
+            self.authorization_request(
+                plan=changed_plan,
+                remote_state=remote_state(changed_plan),
+            ),
+            SqliteReplayStore(Path(self.temp.name) / "digest-changed.sqlite3"),
+        )
+
+        self.assertEqual("ready", baseline.status)
+        self.assertEqual("ready", changed.status)
+        self.assertIsNotNone(baseline.plan_digest)
+        self.assertNotEqual(baseline.plan_digest, changed.plan_digest)
+        self.assertNotEqual(baseline.request_digest, changed.request_digest)
+
+    def test_non_sqlite_replay_store_adapter_is_accepted(self) -> None:
+        delegate = SqliteReplayStore(Path(self.temp.name) / "delegating.sqlite3")
+        decision = authorize_candidate_publication(
+            self.authorization_request(),
+            DelegatingReplayStore(delegate),
+        )
+
+        self.assertEqual("ready", decision.status)
+
     def test_identity_policy_time_and_destination_mismatch_fail_closed(self) -> None:
         cases = (
             self.authorization_request(identity=identity(audience="other")),
@@ -122,6 +220,9 @@ class PublisherAuthorizationTests(unittest.TestCase):
             self.authorization_request(
                 remote_state=remote_state(self.plan, draft_branch_exists=True)
             ),
+            self.authorization_request(
+                policy=policy(expected_candidate_branch_prefix="other/candidates")
+            ),
         )
         for candidate_request in cases:
             with self.subTest(candidate_request=candidate_request):
@@ -133,21 +234,10 @@ class PublisherAuthorizationTests(unittest.TestCase):
 
     def test_final_receipt_must_be_draft_and_exactly_bound(self) -> None:
         authorization = authorize_candidate_publication(self.authorization_request(), self.store)
-        receipt = PublicationReceipt(
-            upstream_repository_identity=self.plan.upstream_repository_identity,
-            bot_fork_repository_identity=self.plan.bot_fork_repository_identity,
-            target_base_branch=self.plan.target_base_branch,
-            draft_branch=self.plan.draft_branch,
-            parent_commit=self.plan.parent_commit,
-            observed_result_tree=self.plan.expected_result_tree,
-            draft_pr_number=7,
-            draft_pr_title=self.plan.draft_pr_title,
-            is_draft=True,
-        )
 
         result = finalize_candidate_publication(
             authorization,
-            receipt,
+            receipt(self.plan),
             self.store,
             completed_at="2026-07-25T00:06:00Z",
         )
@@ -157,21 +247,10 @@ class PublisherAuthorizationTests(unittest.TestCase):
 
     def test_non_draft_or_mismatched_receipt_is_terminal_failure(self) -> None:
         authorization = authorize_candidate_publication(self.authorization_request(), self.store)
-        receipt = PublicationReceipt(
-            upstream_repository_identity=self.plan.upstream_repository_identity,
-            bot_fork_repository_identity=self.plan.bot_fork_repository_identity,
-            target_base_branch=self.plan.target_base_branch,
-            draft_branch=self.plan.draft_branch,
-            parent_commit=self.plan.parent_commit,
-            observed_result_tree=self.plan.expected_result_tree,
-            draft_pr_number=7,
-            draft_pr_title=self.plan.draft_pr_title,
-            is_draft=False,
-        )
 
         result = finalize_candidate_publication(
             authorization,
-            receipt,
+            receipt(self.plan, is_draft=False),
             self.store,
             completed_at="2026-07-25T00:06:00Z",
         )
@@ -184,6 +263,84 @@ class PublisherAuthorizationTests(unittest.TestCase):
             expires_epoch=300,
         )
         self.assertEqual("DISPATCH_REPLAY", replay.reason_code)
+
+    def test_published_commit_branch_and_pr_sha_receipt_must_match(self) -> None:
+        cases = (
+            {"branch_head_sha": "7" * 40},
+            {"pr_head_sha": "7" * 40},
+            {"pr_base_sha": "7" * 40},
+            {"published_commit": "not-an-oid"},
+        )
+        for index, overrides in enumerate(cases):
+            with self.subTest(overrides=overrides):
+                store = SqliteReplayStore(Path(self.temp.name) / f"receipt-{index}.sqlite3")
+                authorization = authorize_candidate_publication(
+                    self.authorization_request(),
+                    store,
+                )
+                result = finalize_candidate_publication(
+                    authorization,
+                    receipt(self.plan, **overrides),
+                    store,
+                    completed_at="2026-07-25T00:06:00Z",
+                )
+                self.assertEqual("failure", result.status)
+
+    def test_expired_or_tampered_authorization_cannot_finalize(self) -> None:
+        cases = (
+            ("2026-07-25T01:00:00Z", None, "AUTHORIZATION_EXPIRED"),
+            ("2026-07-25T00:06:00Z", "0" * 64, "AUTHORIZATION_INVALID"),
+        )
+        for index, (completed_at, digest, reason) in enumerate(cases):
+            with self.subTest(reason=reason):
+                store = SqliteReplayStore(Path(self.temp.name) / f"authorization-{index}.sqlite3")
+                authorization = authorize_candidate_publication(
+                    self.authorization_request(),
+                    store,
+                )
+                if digest is not None:
+                    authorization = replace(authorization, authorization_digest=digest)
+                result = finalize_candidate_publication(
+                    authorization,
+                    receipt(self.plan),
+                    store,
+                    completed_at=completed_at,
+                )
+                self.assertEqual("failure", result.status)
+                self.assertEqual(reason, result.reason_code)
+                replay = store.read(self.plan.dispatch_id)
+                assert replay is not None
+                expected_state = "failed" if reason == "AUTHORIZATION_EXPIRED" else "pending"
+                self.assertEqual(expected_state, replay.state)
+
+    def test_public_authorization_carries_a_plan_digest(self) -> None:
+        self.assertIn(
+            "plan_digest",
+            inspect.signature(PublicationAuthorization).parameters,
+        )
+
+    def test_tampered_authorization_plan_is_not_misclassified_as_receipt_failure(self) -> None:
+        authorization = authorize_candidate_publication(
+            self.authorization_request(),
+            self.store,
+        )
+        authorization = replace(
+            authorization,
+            plan=replace(self.plan, parent_commit="7" * 40),
+        )
+
+        result = finalize_candidate_publication(
+            authorization,
+            receipt(self.plan),
+            self.store,
+            completed_at="2026-07-25T00:06:00Z",
+        )
+
+        self.assertEqual("failure", result.status)
+        self.assertEqual("AUTHORIZATION_INVALID", result.reason_code)
+        replay = self.store.read(self.plan.dispatch_id)
+        assert replay is not None
+        self.assertEqual("pending", replay.state)
 
     def test_storage_failure_and_invalid_completion_time_fail_closed(self) -> None:
         with patch.object(

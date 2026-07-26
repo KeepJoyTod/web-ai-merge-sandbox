@@ -14,12 +14,15 @@ from datetime import datetime, timezone
 import re
 import sqlite3
 
-from ai_merge_platform.contracts import canonical_json_bytes, sha256_hex
+from ai_merge_platform.contracts import Revision, canonical_json_bytes, sha256_hex
 from ai_merge_platform.github.candidate_writer import CandidateWritePlan
-from ai_merge_platform.github.replay import SqliteReplayStore
+from ai_merge_platform.github.replay import ReplayStore
 
 
 _IDENTITY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
+_ACTOR_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,38}$")
+_DISPATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 _OID_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _RUN_ID_RE = re.compile(r"^[0-9]{1,32}$")
@@ -53,6 +56,7 @@ class PublisherPolicy:
     expected_upstream_repository_identity: object
     expected_bot_fork_repository_identity: object
     expected_base_branch: object
+    expected_candidate_branch_prefix: object
     max_dispatch_age_seconds: object
     clock_skew_seconds: object
 
@@ -84,6 +88,7 @@ class PublicationAuthorization:
     status: str
     reason_code: str | None
     request_digest: str | None
+    plan_digest: str | None
     authorization_digest: str | None
     expires_epoch: int | None
     plan: CandidateWritePlan | None
@@ -96,6 +101,10 @@ class PublicationReceipt:
     target_base_branch: object
     draft_branch: object
     parent_commit: object
+    published_commit: object
+    branch_head_sha: object
+    pr_head_sha: object
+    pr_base_sha: object
     observed_result_tree: object
     draft_pr_number: object
     draft_pr_title: object
@@ -112,12 +121,12 @@ class PublicationResult:
 
 def authorize_candidate_publication(
     request: object,
-    replay_store: SqliteReplayStore,
+    replay_store: ReplayStore,
 ) -> PublicationAuthorization:
     try:
         if not isinstance(request, PublicationAuthorizationRequest):
             return _abstain("INVALID_PUBLICATION_REQUEST")
-        if not isinstance(replay_store, SqliteReplayStore):
+        if not isinstance(replay_store, ReplayStore):
             return _abstain("REPLAY_STORE_INVALID")
         plan = _plan(request.plan)
         policy = _policy(request.policy, plan)
@@ -136,7 +145,8 @@ def authorize_candidate_publication(
         if now.timestamp() - dispatch.timestamp() > max_age:
             return _abstain("DISPATCH_EXPIRED")
         remote = _remote_state(request.remote_state, plan)
-        request_digest = _request_digest(plan, identity, remote)
+        plan_digest = _plan_digest(plan)
+        request_digest = _request_digest(plan_digest, identity, policy, remote)
         expires_epoch = int(min(expires.timestamp(), dispatch.timestamp() + max_age))
         reservation = replay_store.reserve(
             plan.dispatch_id,
@@ -146,21 +156,17 @@ def authorize_candidate_publication(
         )
         if reservation.status != "reserved":
             return _abstain(reservation.reason_code or "REPLAY_RESERVATION_FAILED")
-        authorization_digest = sha256_hex(
-            canonical_json_bytes(
-                {
-                    "schema_version": "v1",
-                    "request_digest": request_digest,
-                    "dispatch_id": plan.dispatch_id,
-                    "expires_epoch": expires_epoch,
-                    "write_authority": "draft-bot-fork-only",
-                }
-            )
+        authorization_digest = _authorization_digest(
+            plan.dispatch_id,
+            plan_digest,
+            request_digest,
+            expires_epoch,
         )
         return PublicationAuthorization(
             status="ready",
             reason_code=None,
             request_digest=request_digest,
+            plan_digest=plan_digest,
             authorization_digest=authorization_digest,
             expires_epoch=expires_epoch,
             plan=plan,
@@ -174,7 +180,7 @@ def authorize_candidate_publication(
 def finalize_candidate_publication(
     authorization: object,
     receipt: object,
-    replay_store: SqliteReplayStore,
+    replay_store: ReplayStore,
     *,
     completed_at: object,
 ) -> PublicationResult:
@@ -188,62 +194,101 @@ def finalize_candidate_publication(
         or authorization.reason_code is not None
         or authorization.plan is None
         or authorization.request_digest is None
+        or authorization.plan_digest is None
         or authorization.authorization_digest is None
-        or not isinstance(replay_store, SqliteReplayStore)
+        or authorization.expires_epoch is None
+        or not isinstance(replay_store, ReplayStore)
     ):
         return PublicationResult("failure", "AUTHORIZATION_INVALID", None, None)
-    plan = authorization.plan
+    try:
+        plan = _plan(authorization.plan)
+        request_digest = _digest(authorization.request_digest)
+        plan_digest = _digest(authorization.plan_digest)
+        authorization_digest = _digest(authorization.authorization_digest)
+        expires_epoch = _epoch(authorization.expires_epoch)
+        if _plan_digest(plan) != plan_digest:
+            return PublicationResult("failure", "AUTHORIZATION_INVALID", None, None)
+        if (
+            _authorization_digest(
+                plan.dispatch_id,
+                plan_digest,
+                request_digest,
+                expires_epoch,
+            )
+            != authorization_digest
+        ):
+            return PublicationResult("failure", "AUTHORIZATION_INVALID", None, None)
+    except (AttributeError, TypeError, ValueError, UnicodeError):
+        return PublicationResult("failure", "AUTHORIZATION_INVALID", None, None)
+    if int(completed.timestamp()) > expires_epoch:
+        _fail_reservation(
+            replay_store,
+            plan.dispatch_id,
+            request_digest,
+            "AUTHORIZATION_EXPIRED",
+            int(completed.timestamp()),
+        )
+        return PublicationResult("failure", "AUTHORIZATION_EXPIRED", None, None)
     try:
         receipt_payload, number = _receipt(receipt, plan)
         receipt_digest = sha256_hex(canonical_json_bytes(receipt_payload))
         replay_store.complete(
             plan.dispatch_id,
-            authorization.request_digest,
+            request_digest,
             receipt_digest,
             completed_epoch=int(completed.timestamp()),
         )
         return PublicationResult("success", None, receipt_digest, number)
     except (AttributeError, TypeError, ValueError, UnicodeError, sqlite3.Error):
-        failure_digest = sha256_hex(b"PUBLICATION_RECEIPT_INVALID")
-        try:
-            replay_store.fail(
-                plan.dispatch_id,
-                authorization.request_digest,
-                failure_digest,
-                failed_epoch=int(completed.timestamp()),
-            )
-        except (ValueError, sqlite3.Error):
-            pass
+        _fail_reservation(
+            replay_store,
+            plan.dispatch_id,
+            request_digest,
+            "PUBLICATION_RECEIPT_INVALID",
+            int(completed.timestamp()),
+        )
         return PublicationResult("failure", "PUBLICATION_RECEIPT_INVALID", None, None)
 
 
 def _plan(value: object) -> CandidateWritePlan:
     if not isinstance(value, CandidateWritePlan) or value.status != "ready" or value.reason_code is not None:
         raise ValueError("plan")
-    required_text = (
-        value.dispatch_id,
-        value.dispatch_timestamp,
-        value.trigger_actor,
-        value.upstream_repository_identity,
-        value.bot_fork_repository_identity,
-        value.target_base_branch,
-        value.source_base_sha,
-        value.source_head_sha,
-        value.candidate_digest,
+    _dispatch_id(value.dispatch_id)
+    _timestamp(value.dispatch_timestamp)
+    _actor(value.trigger_actor)
+    upstream = _identity(value.upstream_repository_identity)
+    bot_fork = _identity(value.bot_fork_repository_identity)
+    if upstream == bot_fork:
+        raise ValueError("plan repositories")
+    _branch(value.target_base_branch)
+    if type(value.source_pull_number) is not int or value.source_pull_number <= 0:
+        raise ValueError("plan pull number")
+    source_base_sha = _oid(value.source_base_sha)
+    source_head_sha = _oid(value.source_head_sha)
+    candidate_digest = _digest(value.candidate_digest)
+    for digest in (
         value.verification_report_digest,
         value.evidence_manifest_digest,
         value.intent_digest,
         value.policy_digest,
         value.patch_sha256,
-        value.parent_commit,
-        value.expected_result_tree,
-        value.draft_branch,
-        value.draft_pr_title,
-    )
-    if any(not isinstance(item, str) or not item for item in required_text):
-        raise ValueError("plan fields")
-    if type(value.source_pull_number) is not int or value.source_pull_number <= 0:
-        raise ValueError("plan pull number")
+    ):
+        _digest(digest)
+    _revision(value.base)
+    left = _revision(value.left)
+    right = _revision(value.right)
+    parent_commit = _oid(value.parent_commit)
+    _oid(value.expected_result_tree)
+    branch = _branch(value.draft_branch)
+    title = _text(value.draft_pr_title, 256)
+    if source_head_sha != left.commit or parent_commit != source_head_sha:
+        raise ValueError("plan source head")
+    if source_base_sha != right.commit:
+        raise ValueError("plan source base")
+    if branch.split("/")[-1] != candidate_digest[:12]:
+        raise ValueError("plan candidate branch")
+    if title != f"AI Merge candidate {candidate_digest[:12]}":
+        raise ValueError("plan title")
     return value
 
 
@@ -265,6 +310,9 @@ def _policy(value: object, plan: CandidateWritePlan) -> PublisherPolicy:
         raise ValueError("fork policy")
     if _text(value.expected_base_branch, 255) != plan.target_base_branch:
         raise ValueError("base policy")
+    branch_prefix = _branch_prefix(value.expected_candidate_branch_prefix)
+    if plan.draft_branch != f"{branch_prefix}/{plan.candidate_digest[:12]}":
+        raise ValueError("candidate branch policy")
     if not isinstance(value.allowed_actor_ids, frozenset) or not value.allowed_actor_ids:
         raise ValueError("actor ids")
     if any(type(actor_id) is not int or actor_id <= 0 for actor_id in value.allowed_actor_ids):
@@ -312,6 +360,14 @@ def _identity_projection(
 def _remote_state(value: object, plan: CandidateWritePlan) -> RemotePublicationState:
     if not isinstance(value, RemotePublicationState):
         raise ValueError("remote state")
+    _identity(value.upstream_repository_identity)
+    _branch(value.base_branch)
+    _oid(value.base_sha)
+    if type(value.source_pull_number) is not int or value.source_pull_number <= 0:
+        raise ValueError("remote pull number")
+    _oid(value.source_head_sha)
+    _identity(value.bot_fork_repository_identity)
+    _branch(value.draft_branch)
     expected = (
         (value.upstream_repository_identity, plan.upstream_repository_identity),
         (value.base_branch, plan.target_base_branch),
@@ -329,26 +385,16 @@ def _remote_state(value: object, plan: CandidateWritePlan) -> RemotePublicationS
 
 
 def _request_digest(
-    plan: CandidateWritePlan,
+    plan_digest: str,
     identity: TrustedIdentityProjection,
+    policy: PublisherPolicy,
     remote: RemotePublicationState,
 ) -> str:
     return sha256_hex(
         canonical_json_bytes(
             {
                 "schema_version": "v1",
-                "dispatch_id": plan.dispatch_id,
-                "dispatch_timestamp": plan.dispatch_timestamp,
-                "candidate_digest": plan.candidate_digest,
-                "verification_report_digest": plan.verification_report_digest,
-                "upstream_repository_identity": plan.upstream_repository_identity,
-                "bot_fork_repository_identity": plan.bot_fork_repository_identity,
-                "target_base_branch": plan.target_base_branch,
-                "source_pull_number": plan.source_pull_number,
-                "source_base_sha": plan.source_base_sha,
-                "source_head_sha": plan.source_head_sha,
-                "draft_branch": plan.draft_branch,
-                "expected_result_tree": plan.expected_result_tree,
+                "plan_digest": plan_digest,
                 "identity": {
                     "issuer": identity.issuer,
                     "audience": identity.audience,
@@ -360,10 +406,32 @@ def _request_digest(
                     "actor_id": identity.actor_id,
                     "run_id": identity.run_id,
                     "run_attempt": identity.run_attempt,
+                    "issued_at": identity.issued_at,
+                    "expires_at": identity.expires_at,
+                },
+                "publisher_policy": {
+                    "expected_issuer": policy.expected_issuer,
+                    "expected_audience": policy.expected_audience,
+                    "expected_subject": policy.expected_subject,
+                    "expected_repository_identity": policy.expected_repository_identity,
+                    "expected_workflow_ref": policy.expected_workflow_ref,
+                    "expected_workflow_sha": policy.expected_workflow_sha,
+                    "allowed_actor_ids": sorted(policy.allowed_actor_ids),
+                    "expected_upstream_repository_identity": policy.expected_upstream_repository_identity,
+                    "expected_bot_fork_repository_identity": policy.expected_bot_fork_repository_identity,
+                    "expected_base_branch": policy.expected_base_branch,
+                    "expected_candidate_branch_prefix": policy.expected_candidate_branch_prefix,
+                    "max_dispatch_age_seconds": policy.max_dispatch_age_seconds,
+                    "clock_skew_seconds": policy.clock_skew_seconds,
                 },
                 "remote_state": {
+                    "upstream_repository_identity": remote.upstream_repository_identity,
+                    "base_branch": remote.base_branch,
                     "base_sha": remote.base_sha,
+                    "source_pull_number": remote.source_pull_number,
                     "source_head_sha": remote.source_head_sha,
+                    "bot_fork_repository_identity": remote.bot_fork_repository_identity,
+                    "draft_branch": remote.draft_branch,
                     "draft_branch_exists": remote.draft_branch_exists,
                     "draft_pr_exists": remote.draft_pr_exists,
                 },
@@ -375,14 +443,28 @@ def _request_digest(
 def _receipt(value: object, plan: CandidateWritePlan) -> tuple[dict[str, object], int]:
     if not isinstance(value, PublicationReceipt):
         raise ValueError("receipt")
+    upstream = _identity(value.upstream_repository_identity)
+    bot_fork = _identity(value.bot_fork_repository_identity)
+    base_branch = _branch(value.target_base_branch)
+    draft_branch = _branch(value.draft_branch)
+    parent_commit = _oid(value.parent_commit)
+    published_commit = _oid(value.published_commit)
+    branch_head_sha = _oid(value.branch_head_sha)
+    pr_head_sha = _oid(value.pr_head_sha)
+    pr_base_sha = _oid(value.pr_base_sha)
+    observed_result_tree = _oid(value.observed_result_tree)
+    title = _text(value.draft_pr_title, 256)
     expected = (
-        (value.upstream_repository_identity, plan.upstream_repository_identity),
-        (value.bot_fork_repository_identity, plan.bot_fork_repository_identity),
-        (value.target_base_branch, plan.target_base_branch),
-        (value.draft_branch, plan.draft_branch),
-        (value.parent_commit, plan.parent_commit),
-        (value.observed_result_tree, plan.expected_result_tree),
-        (value.draft_pr_title, plan.draft_pr_title),
+        (upstream, plan.upstream_repository_identity),
+        (bot_fork, plan.bot_fork_repository_identity),
+        (base_branch, plan.target_base_branch),
+        (draft_branch, plan.draft_branch),
+        (parent_commit, plan.parent_commit),
+        (branch_head_sha, published_commit),
+        (pr_head_sha, published_commit),
+        (pr_base_sha, plan.source_base_sha),
+        (observed_result_tree, plan.expected_result_tree),
+        (title, plan.draft_pr_title),
     )
     if any(actual != wanted for actual, wanted in expected):
         raise ValueError("receipt binding")
@@ -398,6 +480,10 @@ def _receipt(value: object, plan: CandidateWritePlan) -> tuple[dict[str, object]
             "target_base_branch": value.target_base_branch,
             "draft_branch": value.draft_branch,
             "parent_commit": value.parent_commit,
+            "published_commit": value.published_commit,
+            "branch_head_sha": value.branch_head_sha,
+            "pr_head_sha": value.pr_head_sha,
+            "pr_base_sha": value.pr_base_sha,
             "observed_result_tree": value.observed_result_tree,
             "draft_pr_number": value.draft_pr_number,
             "draft_pr_title": value.draft_pr_title,
@@ -422,6 +508,31 @@ def _text(value: object, limit: int) -> str:
     return value
 
 
+def _branch(value: object) -> str:
+    text = _text(value, 255)
+    if _BRANCH_RE.fullmatch(text) is None or ".." in text:
+        raise ValueError("branch")
+    if any(part in {"", ".", ".."} for part in text.split("/")):
+        raise ValueError("branch")
+    return text
+
+
+def _branch_prefix(value: object) -> str:
+    return _branch(value)
+
+
+def _actor(value: object) -> str:
+    if not isinstance(value, str) or _ACTOR_RE.fullmatch(value) is None:
+        raise ValueError("actor")
+    return value
+
+
+def _dispatch_id(value: object) -> str:
+    if not isinstance(value, str) or _DISPATCH_ID_RE.fullmatch(value) is None:
+        raise ValueError("dispatch id")
+    return value
+
+
 def _identity(value: object) -> str:
     text = _text(value, 256)
     if _IDENTITY_RE.fullmatch(text) is None:
@@ -435,8 +546,105 @@ def _oid(value: object) -> str:
     return value
 
 
+def _digest(value: object) -> str:
+    if not isinstance(value, str) or _DIGEST_RE.fullmatch(value) is None:
+        raise ValueError("digest")
+    return value
+
+
+def _epoch(value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError("epoch")
+    return value
+
+
+def _revision(value: object) -> Revision:
+    if not isinstance(value, Revision):
+        raise ValueError("revision")
+    _oid(value.commit)
+    _oid(value.tree)
+    return value
+
+
+def _revision_payload(value: Revision) -> dict[str, str]:
+    return {"commit": value.commit, "tree": value.tree}
+
+
+def _plan_digest(plan: CandidateWritePlan) -> str:
+    assert plan.base is not None and plan.left is not None and plan.right is not None
+    return sha256_hex(
+        canonical_json_bytes(
+            {
+                "schema_version": "v1",
+                "status": plan.status,
+                "reason_code": plan.reason_code,
+                "dispatch_id": plan.dispatch_id,
+                "dispatch_timestamp": plan.dispatch_timestamp,
+                "trigger_actor": plan.trigger_actor,
+                "upstream_repository_identity": plan.upstream_repository_identity,
+                "bot_fork_repository_identity": plan.bot_fork_repository_identity,
+                "target_base_branch": plan.target_base_branch,
+                "source_pull_number": plan.source_pull_number,
+                "source_base_sha": plan.source_base_sha,
+                "source_head_sha": plan.source_head_sha,
+                "candidate_digest": plan.candidate_digest,
+                "verification_report_digest": plan.verification_report_digest,
+                "evidence_manifest_digest": plan.evidence_manifest_digest,
+                "intent_digest": plan.intent_digest,
+                "policy_digest": plan.policy_digest,
+                "patch_sha256": plan.patch_sha256,
+                "base": _revision_payload(plan.base),
+                "left": _revision_payload(plan.left),
+                "right": _revision_payload(plan.right),
+                "parent_commit": plan.parent_commit,
+                "expected_result_tree": plan.expected_result_tree,
+                "draft_branch": plan.draft_branch,
+                "draft_pr_title": plan.draft_pr_title,
+            }
+        )
+    )
+
+
+def _authorization_digest(
+    dispatch_id: object,
+    plan_digest: object,
+    request_digest: object,
+    expires_epoch: object,
+) -> str:
+    return sha256_hex(
+        canonical_json_bytes(
+            {
+                "schema_version": "v1",
+                "dispatch_id": _dispatch_id(dispatch_id),
+                "plan_digest": _digest(plan_digest),
+                "request_digest": _digest(request_digest),
+                "expires_epoch": _epoch(expires_epoch),
+                "write_authority": "draft-bot-fork-only",
+            }
+        )
+    )
+
+
+def _fail_reservation(
+    replay_store: ReplayStore,
+    dispatch_id: object,
+    request_digest: object,
+    reason_code: str,
+    terminal_epoch: int,
+) -> None:
+    try:
+        replay_store.fail(
+            dispatch_id,
+            request_digest,
+            sha256_hex(reason_code.encode("ascii")),
+            failed_epoch=terminal_epoch,
+        )
+    except (TypeError, ValueError, sqlite3.Error):
+        pass
+
+
 def _abstain(reason_code: str) -> PublicationAuthorization:
-    return PublicationAuthorization("abstain", reason_code, None, None, None, None)
+    return PublicationAuthorization("abstain", reason_code, None, None, None, None, None)
 
 
 __all__ = [

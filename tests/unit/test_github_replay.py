@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import inspect
 import unittest
 
-from ai_merge_platform.github.replay import SqliteReplayStore
+from ai_merge_platform.github.replay import ReplayStore, SqliteReplayStore
 
 
 DISPATCH_ID = "dispatch-20260725-0001"
@@ -73,6 +73,9 @@ class SqliteReplayStoreTests(unittest.TestCase):
         prohibited = {"payload", "token", "secret", "patch", "prompt"}
         for method in (self.store.reserve, self.store.complete, self.store.fail):
             self.assertFalse(prohibited & set(inspect.signature(method).parameters))
+
+    def test_sqlite_store_implements_the_public_replay_store_protocol(self) -> None:
+        self.assertIsInstance(self.store, ReplayStore)
 
 
 if __name__ == "__main__":

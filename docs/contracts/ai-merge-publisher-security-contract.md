@@ -43,14 +43,18 @@ check 冒充受信 workflow，以及 App/admin bypass Ruleset。上述任一项�
 ## Final SHA and human gate
 
 `.github/workflows/ai-merge-final-sha.yml` 对 PR head 和 `merge_group.head_sha` 分开执行静态
-对象/diff 校验。`ai_merge_platform.github.final_sha` 只在 verification receipt 的 subject
-SHA、base SHA、check name、trusted producer 和 report digest 全部匹配当前事件时返回 `ready`；
-PR head receipt 不能复用于 queue SHA。
+对象/diff 校验。它当前没有调用 `ai_merge_platform.github.final_sha`，也没有读取 verification
+receipt、执行 build/test/security/contract 或发布生产 gate，因此只能作为 advisory hygiene check。
+`ai_merge_platform.github.final_sha` 是尚待受信 workflow 接线的纯判定层：只有 verification receipt
+的 subject SHA、base SHA、check name、trusted producer 和 report digest 全部匹配当前事件时才返回
+`ready`；PR head receipt 不能复用于 queue SHA。
 
-该 workflow 在合入默认分支、获得真实 workflow ID 并被 Required Workflow Ruleset 固定前只
-是 advisory。仅按 check name 要求状态不足以阻止 PR 篡改同名 workflow。生产放行还必须同时
-启用：CODEOWNERS、至少一名独立 owner 审批、dismiss stale reviews、last-push approval、无
-bypass、禁止 force/delete，以及 merge queue 的 final-SHA 重验。
+该静态 workflow 即使合入默认分支也仍不是生产正确性 gate。治理模板将 Shadow/Final-SHA
+Static 放入 `advisory_checks`，并保持 `required_checks=[]`；只有新增的生产 gate 同时验证精确
+SHA receipt/report digest、固定真实 workflow ID 与 trusted integration ID、并覆盖 PR 和
+`merge_group` 后，才可进入 Required Workflow/Ruleset。生产放行还必须同时启用：CODEOWNERS、
+至少一名独立 owner 审批、dismiss stale reviews、last-push approval、无 bypass、禁止
+force/delete，以及 merge queue 的 final-SHA 重验。
 
 ## Replay state
 
@@ -63,9 +67,9 @@ epoch。它不保存 event payload、patch、源码、prompt、token 或 secret�
 
 以下字段在 `ai-merge-github-governance.template.json` 中仍为 disabled/unresolved，因此不得
 执行真实设置或发布：bot fork identity、App installation ID/scope、OIDC audience/subject、
-默认分支上的 required workflow ID、真实 check context、当前 GitHub 计划是否支持 Required
-Workflow、Ruleset/merge queue owner approval。模板不是 GitHub Rulesets API payload，不得直接
-提交到 API。
+生产 gate workflow/check/integration identity、默认分支上的 required workflow ID、当前 GitHub
+owner/计划是否支持 Required Workflow、独立第二名 Code Owner、Ruleset/merge queue owner
+approval。模板不是 GitHub Rulesets API payload，不得直接提交到 API。
 
 ## Local verification
 

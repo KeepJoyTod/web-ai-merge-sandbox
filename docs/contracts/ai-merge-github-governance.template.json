@@ -6,12 +6,20 @@
   "required_code_owner_reviews": 1,
   "dismiss_stale_reviews": true,
   "require_last_push_approval": true,
-  "required_checks": [
-    "AI Merge Shadow Static / Shadow static evidence validation (pull_request_target)",
+  "required_checks": [],
+  "advisory_checks": [
+    "AI Merge Shadow Static / Shadow static evidence validation",
     "AI Merge Final SHA Static / Final SHA static revalidation"
   ],
+  "production_gate": {
+    "check_context": null,
+    "integration_id": null,
+    "covers_pull_request": false,
+    "covers_merge_group": false,
+    "verifies_receipt_and_report_digest": false
+  },
   "required_workflow": {
-    "path": ".github/workflows/ai-merge-final-sha.yml",
+    "path": null,
     "source_ref": "refs/heads/main",
     "workflow_id": null
   },
@@ -33,8 +41,11 @@
     "approved bot fork repository identity",
     "GitHub App installation id and exact repository scope",
     "OIDC audience and broker subject",
-    "required workflow id after default-branch bootstrap",
-    "exact GitHub check contexts and Required Workflow availability for this repository plan",
+    "production gate workflow that verifies the exact SHA receipt and report digest",
+    "required workflow id after the production gate reaches the default branch",
+    "exact production gate check context and trusted integration id",
+    "Required Workflow availability for this repository owner and plan",
+    "independent second Code Owner or approved bootstrap exception",
     "owner approval for Ruleset and merge queue activation"
   ]
 }

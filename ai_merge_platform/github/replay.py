@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 import sqlite3
+from typing import Protocol, runtime_checkable
 
 
 _DISPATCH_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
@@ -30,6 +31,40 @@ class ReplayRecord:
     expires_epoch: int
     result_digest: str | None
     terminal_epoch: int | None
+
+
+@runtime_checkable
+class ReplayStore(Protocol):
+    """Durable reservation seam for local SQLite or a future HA backend."""
+
+    def reserve(
+        self,
+        dispatch_id: object,
+        request_digest: object,
+        *,
+        now_epoch: object,
+        expires_epoch: object,
+    ) -> ReplayReservation: ...
+
+    def complete(
+        self,
+        dispatch_id: object,
+        request_digest: object,
+        result_digest: object,
+        *,
+        completed_epoch: object,
+    ) -> ReplayRecord: ...
+
+    def fail(
+        self,
+        dispatch_id: object,
+        request_digest: object,
+        failure_digest: object,
+        *,
+        failed_epoch: object,
+    ) -> ReplayRecord: ...
+
+    def read(self, dispatch_id: object) -> ReplayRecord | None: ...
 
 
 class SqliteReplayStore:
@@ -243,4 +278,4 @@ def _epoch(value: object) -> int:
     return value
 
 
-__all__ = ["ReplayRecord", "ReplayReservation", "SqliteReplayStore"]
+__all__ = ["ReplayRecord", "ReplayReservation", "ReplayStore", "SqliteReplayStore"]

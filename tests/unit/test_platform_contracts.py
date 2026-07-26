@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 import unittest
 
 from ai_merge_platform.contracts import (
@@ -219,6 +221,34 @@ class VerificationReportContractTests(unittest.TestCase):
         missing_observed_tree.pop("observed_result_tree")
         with self.assertRaises(ContractValidationError):
             VerificationReport.from_dict(missing_observed_tree)
+
+
+class GovernanceTemplateContractTests(unittest.TestCase):
+    def test_advisory_static_checks_cannot_be_required_production_gates(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        payload = json.loads(
+            (root / "docs/contracts/ai-merge-github-governance.template.json").read_text(
+                encoding="utf-8"
+            )
+        )
+
+        self.assertEqual([], payload["required_checks"])
+        self.assertIn(
+            "AI Merge Shadow Static / Shadow static evidence validation",
+            payload["advisory_checks"],
+        )
+        self.assertIn(
+            "AI Merge Final SHA Static / Final SHA static revalidation",
+            payload["advisory_checks"],
+        )
+        self.assertIsNone(payload["required_workflow"]["path"])
+        self.assertIsNone(payload["required_workflow"]["workflow_id"])
+        self.assertIsNone(payload["production_gate"]["check_context"])
+        self.assertFalse(payload["production_gate"]["covers_pull_request"])
+        self.assertFalse(payload["production_gate"]["covers_merge_group"])
+        self.assertFalse(
+            payload["production_gate"]["verifies_receipt_and_report_digest"]
+        )
 
 
 if __name__ == "__main__":

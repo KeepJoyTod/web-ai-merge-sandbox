@@ -54,3 +54,27 @@
 publisher 模块不获取或解析 OIDC token，也不执行 GitHub/Git/网络写入；它只把由外部可信验签适配器提供的最小 identity projection 与固定 policy、remote snapshot 和 candidate plan 逐项绑定。SQLite store 只保存 dispatch/request/result digest 与状态，单数据库文件并发仅允许一个 reservation。真实多副本部署仍需共享高可用唯一约束存储。
 
 Final-SHA gate 将 PR head 与 `merge_group.head_sha` 视为不同 subject；任何 stale receipt、非 success、未知 check/producer 或 digest 不匹配都 `abstain`。新 workflow 在合入默认分支并被 Required Workflow Ruleset 固定前仍是 advisory，CODEOWNERS 文件在 Ruleset 启用前也不等于强制审批。
+
+## Publisher Hardening 与治理激活预检
+
+### Metadata
+
+- scope: `project`
+- status: `verified`
+- tags: `github`, `publisher`, `governance`, `replay`, `fail-closed`
+- keywords: `CandidateWritePlan`, `authorization_digest`, `receipt`, `ready-for-evaluate`, `advisory`
+- modules: `ai_merge_platform/github/publisher.py`; `ai_merge_platform/github/replay.py`; `ai_merge_platform/github/governance.py`; `docs/contracts/ai-merge-github-governance.template.json`
+- task_type: `implementation`, `security`
+- source_paths: `ai_merge_platform/github/publisher.py`; `ai_merge_platform/github/replay.py`; `ai_merge_platform/github/governance.py`; `tests/unit/test_github_publisher.py`; `tests/unit/test_github_replay.py`; `tests/unit/test_github_governance.py`
+- evidence: 2026-07-25 读取实现与安全契约；定向 publisher/governance/candidate-writer/replay/contract 单测通过 44/44。主任务完整 runner 记录为 unit 145/145、总退出 0、236.7 秒。
+- verification: `py -3.12 -m unittest tests.unit.test_github_governance tests.unit.test_github_candidate_writer tests.unit.test_github_publisher tests.unit.test_github_replay tests.unit.test_platform_contracts -v`；`py -3.12 tools\\test_runner.py verify`。
+- expires_when: publisher payload 字段、replay backend、治理投影、生产 gate 或 GitHub 控制面配置变化时。
+
+Publisher 对候选计划、受信 identity projection、policy、remote state 和有效期生成并复核绑定摘要；完成
+阶段再次验证 authorization digest 与精确 draft receipt。它不执行 HTTP、GitHub/Git、subprocess、凭据
+读取或 OIDC/JWT 验签。身份投影和远端状态必须由未来、单独批准的受信适配器提供。
+
+`evaluate_governance_activation_preflight` 是纯本地判定：只有唯一的 production gate 同时绑定
+workflow/check/integration ID、覆盖 PR 与 merge-group、独立 Code Owner、Ruleset 与 merge queue 能力、
+无 bypass、禁止 force/delete 并要求 final-SHA revalidation 时才返回 `ready-for-evaluate`。其 change
+batch 不可直接发送至 GitHub API；真实 inventory、Ruleset 与生产 gate 仍为 `unverified`。
