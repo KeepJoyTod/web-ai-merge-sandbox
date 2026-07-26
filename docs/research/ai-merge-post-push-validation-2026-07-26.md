@@ -15,7 +15,7 @@
 
 Draft PR #2 的最终代码提交 `e43dbb89939047525878ce03afa80dba9873921c` 已推送且可无 Git 冲突合并；该 SHA 的 `AI Merge Shadow Static` workflow 与 `Shadow static evidence validation` check 都已成功。
 
-仓库内的 publisher 与治理预检加固已经本地验证，但正式治理门禁尚未启用：Final-SHA workflow 仍未进入默认分支，当前凭据也无权读取 `main` 保护与 Ruleset。因而不得把本次成功的静态 Shadow check 解释为 Required Workflow、Code Owner enforcement 或 merge queue 已生效。
+仓库内的 publisher 与治理预检加固已经本地验证，但正式治理门禁尚未启用：Final-SHA workflow 仍未进入默认分支；虽然当前 GitHub CLI 凭据是管理员且有 `repo` scope，私有仓库所在 GitHub 计划仍不支持读取或配置 `main` 保护与 Ruleset。因而不得把本次成功的静态 Shadow check 解释为 Required Workflow、Code Owner enforcement 或 merge queue 已生效。
 
 ![GitHub API 证据快照（非浏览器截图）](assets/ai-merge-post-push-api-evidence-2026-07-26.svg)
 
@@ -40,7 +40,7 @@ Draft PR #2 的最终代码提交 `e43dbb89939047525878ce03afa80dba9873921c` 已
 | 风险 | 当前证据 | 处置状态 |
 | --- | --- | --- |
 | Final-SHA 仍是 advisory | `.github/workflows/ai-merge-final-sha.yml` 存在于 PR head，但本轮 `git cat-file -e sandbox/main:...` 确认它不在默认分支；最终 SHA 仅有 Shadow check | `verified`，尚不能启用 required gate |
-| Ruleset 与 `main` 保护未知 | `GET /branches/main/protection` 与 `GET /rulesets` 均返回 HTTP `403` | `verified` 为权限受限；实际配置 `unknown` |
+| Ruleset 与 `main` 保护不可用 | 管理员身份、`repo` scope 下，两个 API 均返回 HTTP `403`，并明确要求升级到 GitHub Pro 或将仓库公开 | `verified` 为 GitHub 计划能力限制；实际配置 `unknown` |
 | Code Owner 独立性不足 | PR 中 `CODEOWNERS` 的所有规则均指向 `@KeepJoyTod`；该文件本身注明 enforcement 依赖 Ruleset | `verified`，需在外部 bootstrap 前落实独立审批人或记录一次性例外 |
 | OIDC/JWKS、GitHub App、bot fork、merge queue | 本轮未配置、未调用相关 API 或写入设置 | `unverified` / 未启用 |
 
@@ -48,9 +48,9 @@ Draft PR #2 的最终代码提交 `e43dbb89939047525878ce03afa80dba9873921c` 已
 
 本轮外部治理写入次数：`0`。未转换 Draft、未合并 PR、未修改 `main`、未创建 App/secret/Ruleset/merge queue。
 
-在获得单独批准前，下一步只应是以下只读审计之一：由仓库 owner 提供或授予 `main` 保护与 Ruleset 的只读 inventory，以冻结实际 workflow ID、check context、integration ID、bypass、force/delete 与 merge queue 能力。
+在 GitHub 计划能力可用前，不应尝试治理写入。后续需要由 owner 在以下互斥路径中作出产品/成本决策：升级该私有 sandbox 所在计划以支持 branch protection/Rulesets，或评估公开仓库是否符合数据与安全边界。两条路径均不在本轮授权内，且不能以降低私有性为默认替代方案。
 
-随后如要进行治理写入，必须另行展示并批准：
+计划能力可用后，如要进行治理写入，必须另行展示并批准：
 
 1. 目标：`KeepJoyTod/web-ai-merge-sandbox` 的 `main`。
 2. 所需权限：仓库 Administration（读取 inventory；写入时才需治理修改权限）。
