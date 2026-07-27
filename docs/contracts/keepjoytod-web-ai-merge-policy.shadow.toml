@@ -1,0 +1,25 @@
+# Draft only. This file is not deployed to KeepJoyTod/web.
+# Its supported subset is validated by ai_merge_platform.policy.
+
+schema_version = 1
+policy_revision = "keepjoytod-web-shadow-20260723"
+mode = "shadow"
+
+[r0]
+# R0 cannot auto-accept in shadow mode. These paths only reserve a future,
+# deliberately narrow review cohort after owner approval and replay evidence.
+allowlist = ["frontend/src/components/**"]
+denylist = [
+  ".env*",
+  ".github/**",
+  "api_testcases/**",
+  "back/**",
+  "docker-compose*.yml",
+  "frontend-admin/**",
+  "frontend/package-lock.json",
+  "frontend/src/lib/**",
+  "frontend/src/router/**",
+  "frontend/src/stores/**",
+  "frontend/src/views/**",
+  "scripts/**",
+]

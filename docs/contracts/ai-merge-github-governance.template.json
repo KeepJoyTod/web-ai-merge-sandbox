@@ -1,0 +1,51 @@
+{
+  "schema_version": "v1",
+  "status": "disabled-until-owner-approval",
+  "target_repository": "KeepJoyTod/web-ai-merge-sandbox",
+  "target_branch": "main",
+  "required_code_owner_reviews": 1,
+  "dismiss_stale_reviews": true,
+  "require_last_push_approval": true,
+  "required_checks": [],
+  "advisory_checks": [
+    "AI Merge Shadow Static / Shadow static evidence validation",
+    "AI Merge Final SHA Static / Final SHA static revalidation"
+  ],
+  "production_gate": {
+    "check_context": null,
+    "integration_id": null,
+    "covers_pull_request": false,
+    "covers_merge_group": false,
+    "verifies_receipt_and_report_digest": false
+  },
+  "required_workflow": {
+    "path": null,
+    "source_ref": "refs/heads/main",
+    "workflow_id": null
+  },
+  "merge_queue": {
+    "enabled": false,
+    "require_merge_group_revalidation": true
+  },
+  "bypass_actors": [],
+  "allow_force_push": false,
+  "allow_deletion": false,
+  "bot_permissions": {
+    "upstream_contents": "read",
+    "upstream_pull_requests": "draft-create-only-after-approval",
+    "bot_fork_contents": "write-candidate-branch-only",
+    "checks": "none",
+    "administration": "none"
+  },
+  "unresolved": [
+    "approved bot fork repository identity",
+    "GitHub App installation id and exact repository scope",
+    "OIDC audience and broker subject",
+    "production gate workflow that verifies the exact SHA receipt and report digest",
+    "required workflow id after the production gate reaches the default branch",
+    "exact production gate check context and trusted integration id",
+    "Required Workflow availability for this repository owner and plan",
+    "independent second Code Owner or approved bootstrap exception",
+    "owner approval for Ruleset and merge queue activation"
+  ]
+}

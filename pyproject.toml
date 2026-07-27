@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "keepjoytod-ai-merge"
+version = "0.1.0"
+description = "Fail-closed AI-assisted code merge candidate and verification platform"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["ai_merge_bundle*", "ai_merge_platform*"]

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="680" viewBox="0 0 1280 680" role="img" aria-labelledby="title description">
+  <title id="title">AI Merge PR #2 API evidence snapshot</title>
+  <desc id="description">A machine-rendered snapshot of verified GitHub API fields. It is not a browser screenshot.</desc>
+  <rect width="1280" height="680" fill="#0d1117"/>
+  <text x="64" y="76" fill="#f0f6fc" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="700">AI Merge PR #2 · API evidence snapshot</text>
+  <text x="64" y="112" fill="#8b949e" font-family="Segoe UI, Arial, sans-serif" font-size="20">2026-07-26 · machine-rendered from verified read-only API fields · not a browser screenshot</text>
+  <rect x="64" y="152" width="552" height="204" rx="16" fill="#161b22" stroke="#30363d"/>
+  <text x="96" y="202" fill="#58a6ff" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700">Pull request</text>
+  <text x="96" y="248" fill="#f0f6fc" font-family="Consolas, monospace" font-size="25">#2 · OPEN · DRAFT</text>
+  <text x="96" y="290" fill="#3fb950" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700">mergeable: true · clean</text>
+  <text x="96" y="326" fill="#8b949e" font-family="Consolas, monospace" font-size="17">main@27902f9… → e43dbb8…</text>
+  <rect x="664" y="152" width="552" height="204" rx="16" fill="#161b22" stroke="#30363d"/>
+  <text x="696" y="202" fill="#58a6ff" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700">GitHub Actions</text>
+  <text x="696" y="248" fill="#f0f6fc" font-family="Segoe UI, Arial, sans-serif" font-size="23">AI Merge Shadow Static</text>
+  <text x="696" y="290" fill="#3fb950" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700">completed · success</text>
+  <text x="696" y="326" fill="#8b949e" font-family="Consolas, monospace" font-size="17">run 30187144777 · pull_request_target</text>
+  <rect x="64" y="404" width="552" height="204" rx="16" fill="#161b22" stroke="#30363d"/>
+  <text x="96" y="454" fill="#58a6ff" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700">Local validation</text>
+  <text x="96" y="500" fill="#3fb950" font-family="Segoe UI, Arial, sans-serif" font-size="25" font-weight="700">verify: exit 0</text>
+  <text x="96" y="540" fill="#f0f6fc" font-family="Consolas, monospace" font-size="20">unit 145/145 · integration 47/47</text>
+  <text x="96" y="576" fill="#8b949e" font-family="Segoe UI, Arial, sans-serif" font-size="17">staged Gitleaks: no leaks found</text>
+  <rect x="664" y="404" width="552" height="204" rx="16" fill="#161b22" stroke="#30363d"/>
+  <text x="696" y="454" fill="#d29922" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700">Governance boundary</text>
+  <text x="696" y="500" fill="#d29922" font-family="Segoe UI, Arial, sans-serif" font-size="23">GitHub plan: protection / rulesets unavailable</text>
+  <text x="696" y="540" fill="#f0f6fc" font-family="Segoe UI, Arial, sans-serif" font-size="19">Final-SHA workflow absent from main</text>
+  <text x="696" y="576" fill="#8b949e" font-family="Segoe UI, Arial, sans-serif" font-size="17">HTTP 403: upgrade plan or make repository public</text>
+</svg>
